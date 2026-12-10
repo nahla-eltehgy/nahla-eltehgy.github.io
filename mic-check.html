@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>فحص المايك</title>
+<style>
+  body { margin: 0; padding: 14px; background: #fff; color: #111; font-family: system-ui, "Segoe UI", Tahoma, sans-serif; font-size: 19px; line-height: 1.5; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; }
+  b { display: block; font-size: 15px; color: #555; font-weight: 700; }
+  code { display: block; direction: ltr; text-align: left; font-family: ui-monospace, Menlo, monospace; font-size: 15px; word-break: break-all; background: #f2f2f2; padding: 4px 6px; border-radius: 4px; }
+  .ok { color: #0a7a3d; font-weight: 800; }
+  .no { color: #b3261e; font-weight: 800; }
+  .wait { color: #8a6d00; font-weight: 800; }
+  button { font: inherit; padding: 12px 16px; margin: 6px 0 14px; }
+</style>
+</head>
+<body>
+<h1>فحص المايك</h1>
+<p>الصفحة دي بتقولنا المتصفح بيعمل إيه بالمايك على الجهاز ده. سكرين شوت واحد منها يكفي.</p>
+<button id="again" type="button">أعد الفحص</button>
+
+<p><b>الرابط</b><code id="url"></code></p>
+<p><b>المتصفح (User agent)</b><code id="ua"></code></p>
+<p><b>إصدار كروم</b><code id="cv"></code></p>
+<p><b>SpeechRecognition</b><code id="sr"></code></p>
+<p><b>webkitSpeechRecognition</b><code id="wsr"></code></p>
+<p><b>navigator.mediaDevices</b><code id="md"></code></p>
+<p><b>getUserMedia</b><code id="gum"></code></p>
+<p><b>اتصال آمن (isSecureContext)</b><code id="sec"></code></p>
+<p><b>إذن المايك المسجل في المتصفح</b><code id="perm"></code></p>
+<p><b>نتيجة طلب المايك فعلياً</b><code id="res">…</code></p>
+<p><b>نتيجة تجربة التعرف على الكلام</b><code id="rec">…</code></p>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var set = function (id, text, cls) { var el = $(id); el.textContent = text; el.className = cls || ''; };
+  var yes = function (v) { return v ? 'موجود ✓' : 'مش موجود ✗'; };
+  var okcls = function (v) { return v ? 'ok' : 'no'; };
+
+  function base() {
+    set('url', location.href);
+    set('ua', navigator.userAgent);
+    var m = navigator.userAgent.match(/Chrome\/([0-9.]+)/);
+    set('cv', m ? m[1] : 'مش كروم');
+    var SR = window.SpeechRecognition, WSR = window.webkitSpeechRecognition;
+    set('sr', yes(!!SR), okcls(!!SR));
+    set('wsr', yes(!!WSR), okcls(!!WSR));
+    set('md', yes(!!(navigator.mediaDevices)), okcls(!!(navigator.mediaDevices)));
+    set('gum', yes(!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)), okcls(!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)));
+    set('sec', (window.isSecureContext ? 'نعم ✓' : 'لأ ✗'), okcls(window.isSecureContext));
+  }
+
+  function permission() {
+    if (!navigator.permissions || !navigator.permissions.query) { set('perm', 'المتصفح مش بيقول (مفيش permissions.query)'); return Promise.resolve(); }
+    return navigator.permissions.query({ name: 'microphone' }).then(function (st) {
+      set('perm', st.state, st.state === 'granted' ? 'ok' : st.state === 'denied' ? 'no' : 'wait');
+    }).catch(function (e) { set('perm', 'خطأ: ' + (e && e.name || e)); });
+  }
+
+  function askMic() {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { set('res', 'مفيش getUserMedia أصلاً', 'no'); return Promise.resolve(false); }
+    set('res', '… جاري طلب الإذن', 'wait');
+    return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var t = stream.getAudioTracks()[0];
+      set('res', 'اتفتح ✓ مايك: ' + (t ? (t.label || 'بدون اسم') + ' — ' + t.readyState : 'مفيش مسار صوت'), 'ok');
+      stream.getTracks().forEach(function (x) { try { x.stop(); } catch (e) {} });
+      return true;
+    }).catch(function (e) {
+      var name = (e && e.name) || String(e);
+      var why = name === 'NotAllowedError' ? 'مرفوض'
+        : name === 'NotFoundError' || name === 'DevicesNotFoundError' ? 'مفيش مايك على الجهاز'
+        : name === 'NotReadableError' ? 'المايك مشغول أو مش متاح'
+        : name === 'SecurityError' ? 'المتصفح رافض لأسباب أمان'
+        : 'خطأ';
+      set('res', why + ' — ' + name + (e && e.message ? ' — ' + e.message : ''), 'no');
+      return false;
+    });
+  }
+
+  function tryRecognition() {
+    var Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Ctor) { set('rec', 'مفيش تعرف على الكلام في المتصفح ده', 'no'); return Promise.resolve(); }
+    set('rec', '… جاري التجربة (اتكلم أو استنى 6 ثواني)', 'wait');
+    return new Promise(function (resolve) {
+      var done = false, heard = '';
+      var r;
+      try { r = new Ctor(); } catch (e) { set('rec', 'الإنشاء نفسه فشل: ' + ((e && e.name) || e), 'no'); resolve(); return; }
+      r.lang = 'en-US'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+      var finish = function (text, cls) { if (done) return; done = true; try { r.abort(); } catch (e) {} set('rec', text, cls); resolve(); };
+      r.onresult = function (ev) {
+        for (var i = 0; i < ev.results.length; i++) heard += ev.results[i][0].transcript + ' ';
+        heard = heard.trim();
+        set('rec', 'سمع: ' + heard, 'ok');
+      };
+      r.onerror = function (ev) { finish('فشل — ' + (ev && ev.error ? ev.error : 'خطأ بدون اسم'), 'no'); };
+      r.onend = function () { if (!done) { if (heard) finish('سمع: ' + heard, 'ok'); else finish('انتهى بدون أي كلام مسموع', 'no'); } };
+      try { r.start(); } catch (e) { finish('start() رفض تشتغل: ' + ((e && e.name) || e), 'no'); return; }
+      setTimeout(function () { if (!done) { if (heard) finish('سمع: ' + heard, 'ok'); else finish('مفيش رد خلال 6 ثواني (مش سامع المايك)', 'no'); } }, 6000);
+    });
+  }
+
+  function run() {
+    base();
+    set('res', '…'); set('rec', '…');
+    permission().then(askMic).then(function () { return tryRecognition(); });
+  }
+
+  document.getElementById('again').addEventListener('click', run);
+  setTimeout(run, 400);
+})();
+</script>
+</body>
+</html>
