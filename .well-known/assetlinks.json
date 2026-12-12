@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.nahlaeltehgy.spellingbee.pilot",
+      "sha256_cert_fingerprints": [
+        "89:DC:2B:A0:BD:86:D7:83:66:B5:C4:CD:9B:2A:0E:97:70:06:89:4B:03:E3:F2:D6:05:2B:8E:94:14:78:3D:D4"
+      ]
+    }
+  }
+]
