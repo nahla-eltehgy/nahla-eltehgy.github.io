@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>عدد زيارات التطبيق</title>
+<style>
+  :root { --navy:#0e3466; --navy2:#123f78; --gold:#e6ba5f; --cream:#fffdf7; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:linear-gradient(180deg,var(--navy),#082544); color:#fff;
+         font-family:"Cairo","Tajawal","Segoe UI",Tahoma,sans-serif; padding:20px 16px 40px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.note { margin:0 0 18px; font-size:13px; color:#cfe0f5; line-height:1.7; }
+  .card { background:var(--cream); color:#143f74; border:2px solid var(--gold); border-radius:16px;
+          padding:14px 16px; margin-bottom:12px; }
+  .card h2 { margin:0 0 8px; font-size:15px; color:#143f74; }
+  .big { font-size:40px; font-weight:900; line-height:1; color:var(--navy); }
+  .rows { display:flex; flex-direction:column; gap:6px; }
+  .row { display:flex; justify-content:space-between; align-items:baseline; gap:10px;
+         padding:7px 0; border-bottom:1px dashed rgba(20,63,116,.22); font-size:15px; font-weight:700; }
+  .row:last-child { border-bottom:0; }
+  .row b { font-size:19px; font-weight:900; }
+  .muted { color:#5b6f8c; font-size:12px; font-weight:700; }
+  .back { display:inline-block; margin-top:8px; color:var(--gold); font-weight:800; text-decoration:none; }
+</style>
+</head>
+<body>
+  <h1>عدد زيارات تطبيق نحلة التهجي</h1>
+  <p class="note">أرقام مجمّعة فقط: مفيش أي بيانات شخصية، ومفيش طريقة نعرف بيها مين زار التطبيق.</p>
+
+  <div class="card"><h2>إجمالي الزيارات</h2><div class="big" id="total">…</div></div>
+  <div class="card"><h2>زيارات النهاردة</h2><div class="big" id="today">…</div></div>
+  <div class="card"><h2>آخر ٧ أيام</h2><div class="rows" id="week"></div></div>
+  <div class="card"><h2>الزيارات حسب القسم</h2><div class="rows" id="sections"></div></div>
+  <p class="muted">الأرقام بتتحدّث لما الصفحة تتفتح. الزيارة بتتعدّ لما حد يفتح التطبيق، والقسم بيتعدّ لما يتفتح.</p>
+  <a class="back" href="./">‹ رجوع للتطبيق</a>
+
+<script>
+const NS = 'nahla-spellbee';
+const API = 'https://abacus.jasoncameron.dev';
+function count(key) {
+  return new Promise(resolve => {
+    const cb = 'c' + Math.random().toString(36).slice(2);
+    const s = document.createElement('script');
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); try { delete window[cb]; s.remove(); } catch (e) {} } };
+    window[cb] = d => finish(typeof d === 'object' && d ? d.value : null);
+    s.src = API + '/get/' + NS + '/' + encodeURIComponent(key) + '?callback=' + cb;
+    s.onerror = () => finish(null);
+    document.body.appendChild(s);
+    setTimeout(() => finish(null), 8000);
+  });
+}
+const pad = n => String(n).padStart(2, '0');
+const dayKey = d => 'd-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const dayName = d => d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
+const show = (el, v) => { el.textContent = (v === null || v === undefined) ? '—' : String(v); };
+
+(async () => {
+  show(document.getElementById('total'), await count('total'));
+  show(document.getElementById('today'), await count(dayKey(new Date())));
+  const week = document.getElementById('week');
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const v = await count(dayKey(d));
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<span>' + (i === 0 ? 'النهاردة' : i === 1 ? 'إمبارح' : dayName(d)) + '</span><b>' + (v === null ? '—' : v) + '</b>';
+    week.appendChild(row);
+  }
+  const secs = [['المعاهد العادية', 's-normal'], ['المعاهد النموذجية', 's-model'], ['ومضة من الوحي', 's-wamda'], ['القوائم الإضافية', 's-extra']];
+  const box = document.getElementById('sections');
+  for (const [name, key] of secs) {
+    const v = await count(key);
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<span>' + name + '</span><b>' + (v === null ? '—' : v) + '</b>';
+    box.appendChild(row);
+  }
+})();
+</script>
+</body>
+</html>
