@@ -42,7 +42,7 @@
 <script>
 const NS = 'nahla-spellbee';
 const API = 'https://abacus.jasoncameron.dev';
-const TIMEOUT = 4000;
+const TIMEOUT = 10000;
 
 // One key, one JSONP request, and never longer than TIMEOUT. A missing answer is
 // null, never a hang: the page must render even when the counter service is down.
@@ -80,7 +80,13 @@ secs.forEach(([name]) => secBox.appendChild(row(name, null)));
 
 (async () => {
   const keys = ['total', dayKey(days[0]), ...days.map(dayKey), ...secs.map(x => x[1])];
-  const vals = await Promise.all(keys.map(count));
+  let vals = await Promise.all(keys.map(count));
+  // The counter service is sometimes slow rather than down: one retry for the ones
+  // that did not answer before giving up on them.
+  if (vals.some(v => v === null)) {
+    const retry = await Promise.all(vals.map((v, i) => v === null ? count(keys[i]) : Promise.resolve(v)));
+    vals = retry;
+  }
   const map = {};
   keys.forEach((k, i) => { map[k] = vals[i]; });
   show(document.getElementById('total'), map.total);
