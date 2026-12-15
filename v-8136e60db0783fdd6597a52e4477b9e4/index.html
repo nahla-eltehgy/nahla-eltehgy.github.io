@@ -44,19 +44,16 @@ const NS = 'nahla-spellbee';
 const API = 'https://abacus.jasoncameron.dev';
 const TIMEOUT = 10000;
 
-// One key, one JSONP request, and never longer than TIMEOUT. A missing answer is
+// One key, one request, and never longer than TIMEOUT. A missing answer is
 // null, never a hang: the page must render even when the counter service is down.
 function count(key) {
   return new Promise(resolve => {
-    const cb = 'c' + Math.random().toString(36).slice(2);
-    const s = document.createElement('script');
-    let done = false;
-    const finish = v => { if (!done) { done = true; resolve(v); try { delete window[cb]; s.remove(); } catch (e) {} } };
-    window[cb] = d => finish(typeof d === 'object' && d && typeof d.value === 'number' ? d.value : null);
-    s.src = API + '/get/' + NS + '/' + encodeURIComponent(key) + '?callback=' + cb;
-    s.onerror = () => finish(null);
-    document.body.appendChild(s);
-    setTimeout(() => finish(null), TIMEOUT);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => { ctrl.abort(); resolve(null); }, TIMEOUT);
+    fetch(API + '/get/' + NS + '/' + encodeURIComponent(key), { signal: ctrl.signal, cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { clearTimeout(t); resolve(d && typeof d.value === 'number' ? d.value : null); })
+      .catch(() => { clearTimeout(t); resolve(null); });
   });
 }
 const pad = n => String(n).padStart(2, '0');
