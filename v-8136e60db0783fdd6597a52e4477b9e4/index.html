@@ -21,6 +21,8 @@
          padding:7px 0; border-bottom:1px dashed rgba(20,63,116,.22); font-size:15px; font-weight:700; }
   .row:last-child { border-bottom:0; }
   .row b { font-size:19px; font-weight:900; }
+  .status { margin:10px 0 6px; font-size:13px; font-weight:800; color:#cfe0f5; }
+  .status.is-error { color:#ffd27a; }
   .muted { color:#5b6f8c; font-size:12px; font-weight:700; }
   .back { display:inline-block; margin-top:8px; color:var(--gold); font-weight:800; text-decoration:none; }
 </style>
@@ -33,48 +35,69 @@
   <div class="card"><h2>زيارات النهاردة</h2><div class="big" id="today">…</div></div>
   <div class="card"><h2>آخر ٧ أيام</h2><div class="rows" id="week"></div></div>
   <div class="card"><h2>الزيارات حسب القسم</h2><div class="rows" id="sections"></div></div>
+  <p class="status" id="status">بيتم تحميل الأرقام…</p>
   <p class="muted">الأرقام بتتحدّث لما الصفحة تتفتح. الزيارة بتتعدّ لما حد يفتح التطبيق، والقسم بيتعدّ لما يتفتح.</p>
   <a class="back" href="../../">‹ رجوع للتطبيق</a>
 
 <script>
 const NS = 'nahla-spellbee';
 const API = 'https://abacus.jasoncameron.dev';
+const TIMEOUT = 4000;
+
+// One key, one JSONP request, and never longer than TIMEOUT. A missing answer is
+// null, never a hang: the page must render even when the counter service is down.
 function count(key) {
   return new Promise(resolve => {
     const cb = 'c' + Math.random().toString(36).slice(2);
     const s = document.createElement('script');
     let done = false;
     const finish = v => { if (!done) { done = true; resolve(v); try { delete window[cb]; s.remove(); } catch (e) {} } };
-    window[cb] = d => finish(typeof d === 'object' && d ? d.value : null);
+    window[cb] = d => finish(typeof d === 'object' && d && typeof d.value === 'number' ? d.value : null);
     s.src = API + '/get/' + NS + '/' + encodeURIComponent(key) + '?callback=' + cb;
     s.onerror = () => finish(null);
     document.body.appendChild(s);
-    setTimeout(() => finish(null), 8000);
+    setTimeout(() => finish(null), TIMEOUT);
   });
 }
 const pad = n => String(n).padStart(2, '0');
 const dayKey = d => 'd-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const dayName = d => d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
-const show = (el, v) => { el.textContent = (v === null || v === undefined) ? '—' : String(v); };
+const show = (el, v) => { if (el) el.textContent = (v === null || v === undefined) ? '—' : String(v); };
+const row = (label, value) => {
+  const d = document.createElement('div'); d.className = 'row';
+  const a = document.createElement('span'); a.textContent = label;
+  const b = document.createElement('b'); b.textContent = (value === null || value === undefined) ? '—' : String(value);
+  d.append(a, b); return d;
+};
+
+// Draw the whole page first with placeholders, then fill it in as answers arrive.
+const week = document.getElementById('week');
+const secs = [['المعاهد العادية', 's-normal'], ['المعاهد النموذجية', 's-model'], ['ومضة من الوحي', 's-wamda'], ['القوائم الإضافية', 's-extra']];
+const secBox = document.getElementById('sections');
+const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - i); return d; });
+days.forEach((d, i) => week.appendChild(row(i === 0 ? 'النهاردة' : i === 1 ? 'إمبارح' : dayName(d), null)));
+secs.forEach(([name]) => secBox.appendChild(row(name, null)));
 
 (async () => {
-  show(document.getElementById('total'), await count('total'));
-  show(document.getElementById('today'), await count(dayKey(new Date())));
-  const week = document.getElementById('week');
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(); d.setDate(d.getDate() - i);
-    const v = await count(dayKey(d));
-    const row = document.createElement('div'); row.className = 'row';
-    row.innerHTML = '<span>' + (i === 0 ? 'النهاردة' : i === 1 ? 'إمبارح' : dayName(d)) + '</span><b>' + (v === null ? '—' : v) + '</b>';
-    week.appendChild(row);
-  }
-  const secs = [['المعاهد العادية', 's-normal'], ['المعاهد النموذجية', 's-model'], ['ومضة من الوحي', 's-wamda'], ['القوائم الإضافية', 's-extra']];
-  const box = document.getElementById('sections');
-  for (const [name, key] of secs) {
-    const v = await count(key);
-    const row = document.createElement('div'); row.className = 'row';
-    row.innerHTML = '<span>' + name + '</span><b>' + (v === null ? '—' : v) + '</b>';
-    box.appendChild(row);
+  const keys = ['total', dayKey(days[0]), ...days.map(dayKey), ...secs.map(x => x[1])];
+  const vals = await Promise.all(keys.map(count));
+  const map = {};
+  keys.forEach((k, i) => { map[k] = vals[i]; });
+  show(document.getElementById('total'), map.total);
+  show(document.getElementById('today'), map[dayKey(days[0])]);
+  days.forEach((d, i) => show(week.children[i]?.querySelector('b'), map[dayKey(d)]));
+  secs.forEach(([name, key], i) => show(secBox.children[i]?.querySelector('b'), map[key]));
+  const none = vals.every(v => v === null);
+  const status = document.getElementById('status');
+  if (none) {
+    status.textContent = 'مش قادر أجيب الأرقام دلوقتي. جرّب تحدّث الصفحة بعد شوية.';
+    status.className = 'status is-error';
+  } else if (vals.some(v => v === null)) {
+    status.textContent = 'بعض الأرقام مش راجعة دلوقتي، واللي ظاهر صح.';
+    status.className = 'status';
+  } else {
+    status.textContent = 'الأرقام محدّثة الآن.';
+    status.className = 'status';
   }
 })();
 </script>
